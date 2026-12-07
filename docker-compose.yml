@@ -1,0 +1,47 @@
+services:
+
+  model-api:                      # serves the trained classifier
+    build: .
+    command: ["gunicorn", "--bind", "0.0.0.0:5001", "--workers", "2", "pdm.model_api:get_app()"]
+    ports: ["5001:5001"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5001/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  webhook-receiver:               # stand-in for Slack / Teams / PagerDuty
+    build: .
+    command: ["gunicorn", "--bind", "0.0.0.0:5002", "--workers", "1", "pdm.webhook_receiver:app"]
+    ports: ["5002:5002"]
+    restart: unless-stopped
+
+  pipeline:                       # sensor stream + scoring + alerts + dashboard
+    build: .
+    # must stay at ONE worker: the live machine state is held in memory
+    command: ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "1", "--threads", "4", "pdm.dashboard:get_app()"]
+    ports: ["5000:5000"]
+    environment:
+      MODEL_API_URL: http://model-api:5001
+      ALERT_WEBHOOK_URL: http://webhook-receiver:5002/alert
+      ALERT_THRESHOLD: ${ALERT_THRESHOLD:-0.7}
+      TICK_SECONDS: ${TICK_SECONDS:-1}
+      # optional email alerts: set these in a .env file next to this one
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      ALERT_EMAIL_FROM: ${ALERT_EMAIL_FROM:-}
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
+    depends_on:
+      model-api:
+        condition: service_healthy
+      webhook-receiver:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/api/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped

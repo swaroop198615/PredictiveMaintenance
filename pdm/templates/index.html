@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Predictive Maintenance Dashboard</title>
+<style>
+  :root {
+    --bg: #f4f6f8; --panel: #ffffff; --text: #1d2733; --muted: #66727f; --line: #e1e6eb;
+    --ok: #1c7d4d; --ok-bg: #e3f4ea; --watch: #8a5a00; --watch-bg: #fdf0d2;
+    --alert: #b3261e; --alert-bg: #fbe3e1; --accent: #2563a8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12171d; --panel: #1b222b; --text: #e6ebf0; --muted: #93a0ad; --line: #2b3541;
+      --ok: #5cc98f; --ok-bg: #173526; --watch: #f0b84a; --watch-bg: #3a2e12;
+      --alert: #ff8a80; --alert-bg: #43201e; --accent: #6aa7e8;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; justify-content: space-between;
+           padding: 14px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  h1 { font-size: 18px; margin: 0; }
+  .meta { color: var(--muted); font-size: 13px; display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
+  .live { display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .dot.on { background: var(--ok); } .dot.off { background: var(--alert); }
+  main { padding: 16px 20px 32px; max-width: 1280px; margin: 0 auto; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 10px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .card { cursor: pointer; text-align: left; font: inherit; color: inherit; width: 100%; }
+  .card.selected { outline: 2px solid var(--accent); }
+  .card-top { display: flex; justify-content: space-between; align-items: center; }
+  .card-top strong { font-size: 16px; }
+  .badge { font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; letter-spacing: .04em; }
+  .badge.OK { background: var(--ok-bg); color: var(--ok); }
+  .badge.WATCH { background: var(--watch-bg); color: var(--watch); }
+  .badge.ALERT { background: var(--alert-bg); color: var(--alert); }
+  .prob { font-size: 34px; font-weight: 700; margin: 6px 0 2px; font-variant-numeric: tabular-nums; }
+  .prob small { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 6px; }
+  .bar { position: relative; height: 8px; background: var(--line); border-radius: 4px; margin: 6px 0 8px; }
+  .bar > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--ok); transition: width .4s; }
+  .bar > i.WATCH { background: var(--watch); } .bar > i.ALERT { background: var(--alert); }
+  .bar > b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); opacity: .6; }
+  .card-foot { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+  .drift { margin-top: 8px; font-size: 12px; color: var(--watch); background: var(--watch-bg); padding: 4px 8px; border-radius: 6px; }
+  .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .sensors { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-top: 12px; }
+  .sensor { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .sensor .name { font-size: 12px; color: var(--muted); }
+  .sensor .val { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .sensor .val.missing { color: var(--muted); font-size: 14px; font-weight: 400; }
+  canvas { width: 100%; display: block; }
+  .list { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow: auto; }
+  .list li { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .list li:last-child { border-bottom: 0; }
+  .list .when { color: var(--muted); font-size: 12px; }
+  .tag { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; margin-right: 6px; }
+  .tag.alert { background: var(--alert-bg); color: var(--alert); }
+  .tag.failure { background: var(--watch-bg); color: var(--watch); }
+  .empty { color: var(--muted); font-size: 13px; }
+  .stack { display: flex; flex-direction: column; gap: 16px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  td { padding: 4px 0; } td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .note { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Predictive Maintenance Dashboard</h1>
+  <div class="meta">
+    <span class="live"><span class="dot" id="dot"></span><span id="conn">connecting…</span></span>
+    <span>Reading #<span id="tick">0</span></span>
+    <span>Alert threshold <strong id="threshold">–</strong></span>
+    <span>Alert channels: <strong id="channels">–</strong></span>
+  </div>
+</header>
+
+<main>
+  <h2>Machines (probability of failure within 24 h)</h2>
+  <div class="cards" id="cards"></div>
+
+  <div class="grid">
+    <section class="panel">
+      <h2 id="detail-title">Machine detail</h2>
+      <canvas id="prob-chart" height="150" aria-label="Failure probability over time"></canvas>
+      <div class="sensors" id="sensors"></div>
+    </section>
+
+    <div class="stack">
+      <section class="panel">
+        <h2>Alerts</h2>
+        <ul class="list" id="alerts"></ul>
+      </section>
+      <section class="panel">
+        <h2>Machine failures</h2>
+        <ul class="list" id="events"></ul>
+      </section>
+      <section class="panel">
+        <h2>Model</h2>
+        <table id="model"></table>
+        <p class="note">Scores come from held-out simulated machines, so real equipment would score lower.</p>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script>
+// label, unit, decimals shown
+const SENSOR_LABELS = {
+  temperature_c: ["Temperature", "°C", 1], vibration_mm_s: ["Vibration", "mm/s", 2],
+  pressure_bar: ["Pressure", "bar", 2], rpm: ["Speed", "rpm", 0],
+  current_a: ["Motor current", "A", 1], oil_quality_pct: ["Oil quality", "%", 1],
+};
+let selected = null;
+let lastState = null;
+
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const pct = p => Math.round(p * 100) + "%";
+
+function drawLine(canvas, values, opts = {}) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = opts.height || canvas.getAttribute("height") || 40;
+  canvas.width = w * dpr; canvas.height = h * dpr; canvas.style.height = h + "px";
+  const ctx = canvas.getContext("2d");
+  ctx.scale(dpr, dpr); ctx.clearRect(0, 0, w, h);
+  const pts = values.filter(v => v !== null);
+  if (pts.length < 2) return;
+  let lo = opts.min ?? Math.min(...pts), hi = opts.max ?? Math.max(...pts);
+  if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
+  const pad = 4, X = i => pad + (i / (values.length - 1)) * (w - 2 * pad), Y = v => h - pad - ((v - lo) / (hi - lo)) * (h - 2 * pad);
+  if (opts.threshold !== undefined) {
+    ctx.strokeStyle = css("--alert"); ctx.setLineDash([5, 4]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, Y(opts.threshold)); ctx.lineTo(w, Y(opts.threshold)); ctx.stroke(); ctx.setLineDash([]);
+  }
+  if (opts.labels) {
+    ctx.fillStyle = css("--muted"); ctx.font = "11px system-ui, sans-serif";
+    ctx.fillText("100%", 2, 12); ctx.fillText("0%", 2, h - 8);
+    if (opts.threshold !== undefined) ctx.fillText("alert threshold " + pct(opts.threshold), w - 120, Y(opts.threshold) - 4);
+  }
+  ctx.strokeStyle = css(opts.color || "--accent"); ctx.lineWidth = 2; ctx.beginPath();
+  let pen = false;
+  values.forEach((v, i) => { if (v === null) { pen = false; return; } pen ? ctx.lineTo(X(i), Y(v)) : ctx.moveTo(X(i), Y(v)); pen = true; });
+  ctx.stroke();
+}
+
+function renderCards(state) {
+  const box = document.getElementById("cards"); box.replaceChildren();
+  state.machines.forEach(m => {
+    const card = el("button", "panel card" + (m.id === selected ? " selected" : ""));
+    card.onclick = () => { selected = m.id; render(lastState); };
+    const top = el("div", "card-top"); top.append(el("strong", "", m.id), el("span", "badge " + m.status, m.status));
+    const prob = el("div", "prob", pct(m.probability)); prob.append(el("small", "", "failure risk"));
+    const bar = el("div", "bar"); const fill = el("i", m.status); fill.style.width = pct(m.probability);
+    const mark = el("b"); mark.style.left = pct(state.threshold); bar.append(fill, mark);
+    const foot = el("div", "card-foot", ""); foot.append(el("span", "", m.sim_time || ""), el("span", "", `${m.predicted_failures}/${m.failures} failures predicted`));
+    card.append(top, prob, bar, foot);
+    if (m.model_error) card.append(el("div", "drift", "Model unavailable – showing last score"));
+    m.drift.forEach(d => card.append(el("div", "drift", `Possible sensor drift: ${SENSOR_LABELS[d.sensor][0]} (${d.z_score}σ from normal). Check calibration.`)));
+    box.append(card);
+  });
+}
+
+function renderDetail(state) {
+  const m = state.machines.find(x => x.id === selected);
+  document.getElementById("detail-title").textContent = `${m.id} – live data`;
+  drawLine(document.getElementById("prob-chart"), m.history.map(p => p.probability),
+           { min: 0, max: 1, threshold: state.threshold, height: 150, color: "--accent", labels: true });
+  const box = document.getElementById("sensors"); box.replaceChildren();
+  state.sensors.forEach(s => {
+    const [label, unit, dec] = SENSOR_LABELS[s]; const v = m.sensors[s];
+    const tile = el("div", "sensor"); tile.append(el("div", "name", label));
+    tile.append(v === null ? el("div", "val missing", "no reading") : el("div", "val", `${v.toFixed(dec)} ${unit}`));
+    const cv = el("canvas"); tile.append(cv); box.append(tile);
+    drawLine(cv, m.history.map(p => p.sensors[s]), { height: 40 });
+  });
+}
+
+function renderLists(state) {
+  const fill = (id, items, build, empty) => {
+    const ul = document.getElementById(id); ul.replaceChildren();
+    if (!items.length) { const li = el("li", "empty", empty); ul.append(li); return; }
+    items.forEach(i => ul.append(build(i)));
+  };
+  fill("alerts", state.alerts, a => { const li = el("li"); li.append(el("span", "tag alert", "ALERT"), document.createTextNode(a.message), el("div", "when", a.time)); return li; }, "No alerts yet.");
+  fill("events", state.events, e => { const li = el("li"); li.append(el("span", "tag " + e.kind, e.kind.toUpperCase()), document.createTextNode(`${e.machine_id}: ${e.text}`), el("div", "when", e.time)); return li; }, "No machine has failed yet.");
+  const t = document.getElementById("model"); t.replaceChildren();
+  const mm = state.model.metrics;
+  if (mm) [["ROC AUC", mm.roc_auc], ["Precision", mm.precision], ["Recall", mm.recall], ["Trained", (state.model.trained_at || "").slice(0, 10)]]
+    .forEach(([k, v]) => { const r = el("tr"); r.append(el("td", "", k), el("td", "", String(v))); t.append(r); });
+}
+
+function render(state) {
+  if (!state) return;
+  if (!selected || !state.machines.some(m => m.id === selected)) selected = state.machines[0].id;
+  document.getElementById("tick").textContent = state.tick;
+  document.getElementById("threshold").textContent = pct(state.threshold);
+  document.getElementById("channels").textContent = state.channels.join(", ");
+  renderCards(state); renderDetail(state); renderLists(state);
+}
+
+async function poll() {
+  const dot = document.getElementById("dot"), conn = document.getElementById("conn");
+  try {
+    const r = await fetch("/api/state"); if (!r.ok) throw new Error(r.status);
+    lastState = await r.json(); render(lastState);
+    dot.className = "dot on"; conn.textContent = "live";
+  } catch (e) { dot.className = "dot off"; conn.textContent = "connection lost – retrying"; }
+}
+poll(); setInterval(poll, 1000);
+window.addEventListener("resize", () => render(lastState));
+</script>
+</body>
+</html>
